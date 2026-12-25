@@ -16,6 +16,10 @@
   const TEXT_FIELDS = ['brand', 'model', 'body', 'trim', 'transmission', 'fuel', 'city'];
   // Fırsat bildirimi: tahmini piyasa ortasının en az bu kadar altında ve fırsat adayı (core.dealEligible).
   const BARGAIN_GAP = -0.05;
+  // Takip listesindeki (★) ilanların fiyat düşüşü bildirimleri bu ayrılmış arama kimliğiyle saklanır. Kayıtlı arama
+  // gerekmez; ilan takipte olduğu sürece fiyatı düştüğünde (kullanıcı sayfayı analiz ettiğinde) bildirim gelir.
+  const WATCH_ID = 'takip';
+  const WATCH_NAME = 'Takip listen';
 
   const text = (value, max = 60) =>
     String(value ?? '')
@@ -143,7 +147,6 @@
   // Yalnızca fırsat isteyen aramada fırsat olmayan ilan bildirilmez. Aynı ilan aynı fiyatla iki kez bildirilmez.
   function detect(searches, evaluated, before, existing = [], now = Date.now()) {
     const active = normalizeSearches(searches).filter(search => !search.muted);
-    if (!active.length) return [];
     const known = new Set(existing.map(item => `${item.searchId}|${item.listingId}|${item.price}`));
     const found = [];
     for (const { record, result, deal } of evaluated || []) {
@@ -152,28 +155,54 @@
       const kind = !old ? 'new' : record.price < old.price ? 'drop' : null;
       if (!kind) continue;
       const cheap = bargain(record, result);
+      // Takipteki ilanın indirimi tek bildirim olur ("Takip listen"); aynı indirim kayıtlı aramalarda tekrarlanmaz.
+      // Takip, önceki kayıtta da olmalı: ilk kez görülen ilan zaten takipte olamaz.
+      if (kind === 'drop' && old.watched && record.watched) {
+        const id = `${WATCH_ID}|${record.id}|${record.price}`;
+        if (known.has(id)) continue;
+        known.add(id);
+        found.push(alertFor(WATCH_ID, record, old, kind, result, deal, cheap, now));
+        continue;
+      }
       for (const search of active) {
         if (!matches(record, search) || (search.dealsOnly && !cheap)) continue;
         const id = `${search.id}|${record.id}|${record.price}`;
         if (known.has(id)) continue;
         known.add(id);
-        found.push({
-          id: `${id}|${now}`,
-          searchId: search.id,
-          listingId: record.id,
-          at: now,
-          kind,
-          price: record.price,
-          ...(kind === 'drop' ? { from: old.price } : {}),
-          ...(result?.center ? { gap: Math.round(result.gap * 1000) / 1000 } : {}),
-          ...(deal ? { score: deal.score } : {}),
-          bargain: cheap,
-          read: false
-        });
+        found.push(alertFor(search.id, record, old, kind, result, deal, cheap, now));
       }
     }
-    // Fırsatlar ve büyük indirimler önce.
-    return found.sort((a, b) => b.bargain - a.bargain || (a.gap ?? 0) - (b.gap ?? 0));
+    // Takipteki indirimler, sonra fırsatlar ve büyük indirimler önce.
+    return found.sort(
+      (a, b) =>
+        (b.searchId === WATCH_ID) - (a.searchId === WATCH_ID) || b.bargain - a.bargain || (a.gap ?? 0) - (b.gap ?? 0)
+    );
+  }
+
+  function alertFor(searchId, record, old, kind, result, deal, cheap, now) {
+    return {
+      id: `${searchId}|${record.id}|${record.price}|${now}`,
+      searchId,
+      listingId: record.id,
+      at: now,
+      kind,
+      price: record.price,
+      ...(kind === 'drop' ? { from: old.price } : {}),
+      ...(result?.center ? { gap: Math.round(result.gap * 1000) / 1000 } : {}),
+      ...(deal ? { score: deal.score } : {}),
+      bargain: cheap,
+      read: false
+    };
+  }
+
+  const isWatch = item => item?.searchId === WATCH_ID;
+
+  // Takipteki ilanlardan okunmamış indirim bildirimi olanlar: ilan kimliği → en yeni bildirim (panel rozeti için).
+  function watchDrops(alerts) {
+    const drops = new Map();
+    for (const item of normalizeAlerts(alerts))
+      if (isWatch(item) && !item.read && !drops.has(item.listingId)) drops.set(item.listingId, item);
+    return drops;
   }
 
   // Yeni bildirimler başa eklenir; liste sınırı aşılırsa en eski okunmuşlar, sonra en eskiler düşer.
@@ -198,8 +227,9 @@
   }
 
   // Arama silinince bildirimleri de gider; ilanı silinen bildirim panelde gösterilemeyeceği için düşer.
+  // Takip listesi bildirimleri arama gerektirmez; ilan durdukça kalır.
   function prune(alerts, searches, comparables) {
-    const searchIds = new Set(normalizeSearches(searches).map(search => search.id));
+    const searchIds = new Set([WATCH_ID, ...normalizeSearches(searches).map(search => search.id)]);
     const listingIds = comparables ? new Set(comparables.map(item => item.id)) : null;
     return normalizeAlerts(alerts).filter(
       item => searchIds.has(item.searchId) && (!listingIds || listingIds.has(item.listingId))
@@ -235,6 +265,21 @@
   // Popup ve masaüstü bildirimi için tek cümle: "Passat aramana uyan 3 yeni ilan, 1 indirim; biri piyasanın %8 altında".
   function summarize(fresh, searches) {
     if (!fresh.length) return '';
+    const watched = new Set(fresh.filter(isWatch).map(item => item.listingId)).size;
+    const watchText = watched
+      ? `Takip listendeki ${watched === 1 ? 'bir ilanın' : `${watched} ilanın`} fiyatı düştü`
+      : '';
+    const rest = fresh.filter(item => !isWatch(item));
+    if (!rest.length) {
+      const only = fresh.filter(isWatch);
+      const top = only.length === 1 && only[0].from ? `: ${lira(only[0].from)} → ${lira(only[0].price)}` : '';
+      return `${watchText}${top}.`;
+    }
+    const tail = summarizeSearches(rest, searches);
+    return watchText ? `${watchText}; ${tail.charAt(0).toLocaleLowerCase('tr-TR')}${tail.slice(1)}` : tail;
+  }
+
+  function summarizeSearches(fresh, searches) {
     const names = new Map(normalizeSearches(searches).map(search => [search.id, search.name]));
     const ids = [...new Set(fresh.map(item => item.searchId))];
     const subject = ids.length === 1 ? `“${names.get(ids[0]) || 'Kayıtlı arama'}” aramana` : `${ids.length} aramana`;
@@ -292,6 +337,10 @@
     MAX_SEARCHES,
     MAX_ALERTS,
     BARGAIN_GAP,
+    WATCH_ID,
+    WATCH_NAME,
+    isWatch,
+    watchDrops,
     normalizeSearch,
     normalizeSearches,
     normalizeAlerts,

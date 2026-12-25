@@ -489,3 +489,99 @@ test('panel: arama adında "Fiat Egea" seçilince marka ve model dolar; şehir v
   assert.equal(window.document.getElementById('city-options').options.length, 81);
   assert.ok(window.document.getElementById('yearMin-options').options.length >= 20);
 });
+
+// --- Takipteki (★) ilanda fiyat düştü ---
+const watch = (state, id) => ({
+  ...state,
+  comparables: state.comparables.map(item => (item.id === id ? { ...item, watched: true } : item))
+});
+const WATCHED = 'comparable-sh-134000002';
+const withDrop = price =>
+  page([...market(2), row('134000002', '1.6 TDI Comfortline', 'PASSAT', 2018, '120.000', price), ...market(2, 3)]);
+
+test('takip: kayıtlı arama olmadan takipteki ilanın indirimi bildirilir; aynı fiyatta tekrar, zam ve takipsiz indirim bildirilmez', () => {
+  let outcome = listing.ingest(page(market(5)), store.empty(), '2026-10-25');
+  assert.equal(outcome.alerts.length, 0, 'kayıtlı arama ve takip yokken bildirim yok');
+  let state = watch(outcome.state, WATCHED);
+
+  outcome = listing.ingest(withDrop('1.420.000 TL'), state, '2026-10-26');
+  assert.equal(outcome.alerts.length, 1);
+  const [drop] = outcome.alerts;
+  assert.equal(drop.searchId, alerts.WATCH_ID);
+  assert.equal(drop.listingId, WATCHED);
+  assert.equal(drop.kind, 'drop');
+  assert.equal(drop.from, 1500000);
+  assert.equal(drop.price, 1420000);
+  assert.equal(alerts.isWatch(drop), true);
+  assert.equal(
+    alerts.summarize(outcome.alerts, outcome.state.searches),
+    'Takip listendeki bir ilanın fiyatı düştü: ₺1.500.000 → ₺1.420.000.'
+  );
+  state = outcome.state;
+  assert.equal(alerts.unread(state.alerts), 1);
+  assert.equal(alerts.watchDrops(state.alerts).get(WATCHED).price, 1420000);
+
+  // Aynı fiyat tekrar okununca yeni bildirim yok; zam bildirim üretmez.
+  outcome = listing.ingest(withDrop('1.420.000 TL'), state, '2026-10-27');
+  assert.equal(outcome.alerts.length, 0);
+  outcome = listing.ingest(withDrop('1.450.000 TL'), outcome.state, '2026-10-28');
+  assert.equal(outcome.alerts.length, 0);
+
+  // Takipten çıkarılan ilanın indirimi bildirilmez.
+  const unwatched = {
+    ...outcome.state,
+    comparables: outcome.state.comparables.map(item => ({ ...item, watched: undefined }))
+  };
+  outcome = listing.ingest(withDrop('1.300.000 TL'), unwatched, '2026-10-29');
+  assert.equal(outcome.alerts.length, 0);
+});
+
+test('takip: kayıtlı aramaya da uyan takipteki ilanın indirimi tek bildirim olur; depo yeniden yüklenince kalır', () => {
+  let outcome = listing.ingest(page(market(5)), { ...store.empty(), searches: [passat] }, '2026-10-25');
+  let state = watch({ ...outcome.state, alerts: alerts.markRead(outcome.state.alerts) }, WATCHED);
+  outcome = listing.ingest(withDrop('1.420.000 TL'), state, '2026-10-26');
+  assert.deepEqual(
+    outcome.alerts.map(item => [item.searchId, item.listingId, item.kind]),
+    [[alerts.WATCH_ID, WATCHED, 'drop']]
+  );
+  state = outcome.state;
+  const storage = new Map();
+  const local = { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) };
+  store.save(state, local);
+  const loaded = store.load(local);
+  assert.equal(loaded.alerts.filter(alerts.isWatch).length, 1, 'takip bildirimi kayıtlı arama gerektirmez');
+  // Arama silinse de takip bildirimi kalır; ilanı silinirse düşer.
+  assert.equal(alerts.prune(loaded.alerts, []).filter(alerts.isWatch).length, 1);
+  assert.equal(alerts.prune(loaded.alerts, [], []).length, 0);
+
+  // Takip ve arama birlikte gelince özet ikisini de söyler.
+  const mixed = [
+    { ...outcome.alerts[0] },
+    { searchId: 's-passat', listingId: 'x', kind: 'new', price: 1, bargain: false }
+  ];
+  assert.equal(
+    alerts.summarize(mixed, [passat]),
+    'Takip listendeki bir ilanın fiyatı düştü; “Passat” aramana uyan 1 yeni ilan.'
+  );
+});
+
+test('panel: takipteki ilanın satırında "Fiyat düştü" rozeti; Bildirimler’de takipteki indirim kartı ve süzgeç', () => {
+  let outcome = listing.ingest(page(market(5)), store.empty(), '2026-10-25');
+  outcome = listing.ingest(withDrop('1.420.000 TL'), watch(outcome.state, WATCHED), '2026-10-26');
+  const { window, $ } = openDashboard(outcome.state);
+  assert.equal($('bell-count').textContent, '1');
+  const card = $('alerts-list').querySelector('.alert-card.unread');
+  assert.match(card.textContent, /Takipteki ilanda indirim/);
+  assert.match(card.textContent, /★ Takip listen/);
+  assert.match(card.textContent, /₺1\.500\.000/);
+  assert.match(card.textContent, /₺1\.420\.000/);
+  $('alerts-filter').value = 'watch';
+  $('alerts-filter').dispatchEvent(new window.Event('change'));
+  assert.equal($('alerts-list').querySelectorAll('.alert-card').length, 1);
+
+  const badges = [...$('market-body').querySelectorAll('.watch-drop')];
+  assert.equal(badges.length, 1);
+  assert.equal(badges[0].textContent, '↓ Fiyat düştü ₺1.500.000 → ₺1.420.000');
+  $('alerts-read-all').click();
+  assert.equal($('market-body').querySelectorAll('.watch-drop').length, 0, 'okununca rozet kalkar');
+});

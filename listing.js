@@ -1503,9 +1503,10 @@
       .filter(({ record, result }) => core.dealEligible(record, result))
       .sort((a, b) => core.compareDeals(a.deal, b.deal) || a.result.gap - b.result.gap)
       .slice(0, 3);
-    // Kayıtlı aramalara uyan yeni ya da indirimli ilanlar panele bildirim olarak düşer.
+    // Kayıtlı aramalara uyan yeni ya da indirimli ilanlar ve takipteki (★) ilanların indirimleri panele bildirim
+    // olarak düşer. Yalnızca bu analizde okunan fiyatlar kullanılır; sahibinden'e ek istek atılmaz.
     let fresh = [];
-    if (next.searches.length) {
+    if (next.searches.length || evaluated.some(({ record }) => record.watched)) {
       fresh = alerts.detect(
         next.searches,
         evaluated,
