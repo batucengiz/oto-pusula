@@ -2,7 +2,7 @@
 
 Her sürümün paketi GitHub'daki [Releases](https://github.com/batucengiz/oto-pusula/releases) sayfasındadır.
 
-## 7.48.0 — 2026-12-25
+## 7.49.0 — 2026-12-25
 
 - **Takipteki (★) ilanda fiyat düştü bildirimi.** Takibe aldığın bir ilanın fiyatı düşünce panele bildirim düşer; kayıtlı arama kurman gerekmez. Bildirim "★ Takip listen" adıyla Bildirimler'de görünür (eski fiyat üstü çizili, yeni fiyat ve indirim yüzdesi), zil ve eklenti simgesindeki sayıya eklenir, masaüstü bildirimi açıksa (sessiz saatler dışında) "Oto Pusula · takipteki ilanın" başlığıyla çıkar.
 - **Piyasa ilanları tablosunda rozet:** okunmamış indirimi olan takipteki ilanın satırında "↓ Fiyat düştü ₺… → ₺…" rozeti görünür; tıklanınca Bildirimler "Takipteki indirimler" süzgeciyle açılır. Bildirim okununca rozet kalkar.
