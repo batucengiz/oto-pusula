@@ -2,6 +2,14 @@
 
 Her sürümün paketi GitHub'daki [Releases](https://github.com/batucengiz/oto-pusula/releases) sayfasındadır.
 
+## 7.48.0 — 2026-12-25
+
+- **Takipteki (★) ilanda fiyat düştü bildirimi.** Takibe aldığın bir ilanın fiyatı düşünce panele bildirim düşer; kayıtlı arama kurman gerekmez. Bildirim "★ Takip listen" adıyla Bildirimler'de görünür (eski fiyat üstü çizili, yeni fiyat ve indirim yüzdesi), zil ve eklenti simgesindeki sayıya eklenir, masaüstü bildirimi açıksa (sessiz saatler dışında) "Oto Pusula · takipteki ilanın" başlığıyla çıkar.
+- **Piyasa ilanları tablosunda rozet:** okunmamış indirimi olan takipteki ilanın satırında "↓ Fiyat düştü ₺… → ₺…" rozeti görünür; tıklanınca Bildirimler "Takipteki indirimler" süzgeciyle açılır. Bildirim okununca rozet kalkar.
+- **Bildirimler'de yeni süzgeç:** "Takipteki indirimler". Popup'ta analiz sonrası özet "Takip listendeki bir ilanın fiyatı düştü: ₺1.500.000 → ₺1.420.000." gibi yazar.
+- Takipteki ilan bir kayıtlı aramaya da uyuyorsa aynı indirim tek bildirim olur. Aynı fiyat tekrar okununca, fiyat artınca ya da takipten çıkarılmış ilanda bildirim çıkmaz. Kayıtlı arama silinse de takip bildirimi kalır; ilan silinince düşer.
+- Eklenti sahibinden'e yine kendiliğinden istek atmaz: fiyat yalnızca sen ilanı ya da içinde göründüğü arama sayfasını analiz ettiğinde okunur, bu yüzden bildirim anlık değildir. Yeni depolama anahtarı yok; bildirimler mevcut kayıtta (ve yedekte) tutulur.
+
 ## 7.46.0 — 2026-11-01
 
 - **Katalog: paket ve motor önerisi olan model sayısı 291'den 396'ya çıktı (105 model daha), hepsi kaynaklı.** Kaynak: arabam.com'daki ikinci el ilan başlıkları ve sürüm sayfaları ("Hyundai i40 1.7 CRDi Executive", "Alfa Romeo 147 1.6 TS Distinctive" gibi; yaklaşık 110 model arandı). Ad yalnızca ilan başlığında gerçekten geçiyorsa eklendi; yazım katalogdaki biçime çekildi (TDi → TDI, Mjet → Multijet, ie → i.e.). Eklenenler arasında Tofaş Şahin, Kartal, Doğan; VW Touran, Sharan, Up, Passat Variant, Beetle, Caravelle, Multivan, Crafter, Lupo; Ford Galaxy, S-Max, Mustang; Hyundai i40, ix20, Matrix, Ioniq, Sonata, Atos, Starex; Opel Mokka X, Crossland X, Adam, Agila, Omega, Kadett, Vivaro, Frontera; Peugeot 405, 406, 807, Expert, Boxer; Citroen DS3, Saxo, C2, Jumpy, Jumper; Alfa Romeo 147, 156, 159, MiTo, Giulia, Stelvio, Spider; Kia Optima, Soul, Carens; Mazda2, MX-5, 323; Nissan Almera, Sunny, Patrol, Murano; Mitsubishi Outlander, Pajero, Eclipse Cross, Carisma, Galant; Volvo V50, XC70, C30, C70; Land Rover Defender, Freelander, Evoque, Range Rover Sport, Velar; Mercedes CLK, SLK, Sprinter, Viano, V Serisi; Porsche Cayenne, Macan; Chery Tiggo 7 Pro / 8 Pro ve diğerleri.
