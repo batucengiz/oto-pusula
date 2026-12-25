@@ -487,6 +487,15 @@
       } catch {
         /* pazarlık kutusu gösterilemedi */
       }
+      // Kredi hesaplayıcı (loan.js): ilan fiyatı ve pazarlık hedefiyle aylık taksit; faiz kullanıcının girdisidir.
+      try {
+        if (raw?.kind === 'detail' && globalThis.OtoLoan)
+          nodes.push(
+            globalThis.OtoLoan.render(document, { price: record.price, target: advice.offer?.target || null })
+          );
+      } catch {
+        /* kredi hesaplayıcı gösterilemedi */
+      }
       // Ek bilgiler analiz sonucunu asla bozmaz: bir hata olursa yalnızca bu satırlar atlanır.
       let textFlags = [];
       try {

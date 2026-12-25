@@ -87,3 +87,8 @@
 .loan .secondary {
   margin-top: 4px;
 }
+.loan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
