@@ -104,3 +104,40 @@ test('kredi aracı ağ isteği atmaz ve panele bağlıdır', () => {
   assert.match(html, /href="loan\.css"/);
   assert.match(fs.readFileSync(require.resolve('./dashboard.js'), 'utf8'), /OtoLoan\.render\(document/);
 });
+
+test('pazarlık hedefi düğmesi: hedef ilan fiyatından düşükse fiyatı hedefe çeker, değilse görünmez', async () => {
+  const { window } = new JSDOM('<!doctype html><body></body>');
+  const doc = window.document;
+  const storage = { load: async () => ({ rate: '3', months: '36' }), save: async () => {} };
+  const box = loan.render(doc, { price: 1000000, target: 940000, storage });
+  doc.body.append(box);
+  await box.ready;
+  const button = box.querySelector('.loan-target');
+  assert.ok(button, 'hedef düşükse kısayol görünür');
+  assert.match(button.textContent, /940\.000/);
+  const before = box.querySelector('.loan-stat.main strong').textContent;
+  button.click();
+  assert.equal(box.querySelector('input[data-key="price"]').value, '940.000');
+  assert.notEqual(box.querySelector('.loan-stat.main strong').textContent, before, 'düşük fiyatla taksit düşer');
+  const expected = Math.round(loan.payment(940000, 0.03, 36)).toLocaleString('tr-TR');
+  assert.equal(box.querySelector('.loan-stat.main strong').textContent, `₺${expected}`);
+
+  const same = loan.render(doc, { price: 1000000, target: 1000000, storage });
+  assert.equal(same.querySelector('.loan-target'), null, 'hedef ilan fiyatına eşitse düğme yok');
+  const none = loan.render(doc, { price: 1000000, storage });
+  assert.equal(none.querySelector('.loan-target'), null, 'hedef yoksa düğme yok');
+});
+
+test('kredi aracı popup ilan detayına da bağlıdır ve panelde kâr hesabının hemen altındadır', () => {
+  const html = fs.readFileSync(require.resolve('./popup.html'), 'utf8');
+  assert.match(html, /<script src="loan\.js"><\/script>/);
+  assert.match(html, /href="loan\.css"/);
+  assert.ok(html.indexOf('loan.js') < html.indexOf('popup.js'), 'loan.js popup.js öncesinde yüklenir');
+  const popup = fs.readFileSync(require.resolve('./popup.js'), 'utf8');
+  assert.match(popup, /OtoLoan\.render\(document, \{ price: record\.price, target: advice\.offer\?\.target/);
+  const dashboard = fs.readFileSync(require.resolve('./dashboard.js'), 'utf8');
+  const flipAt = dashboard.indexOf('OtoFlip.render(document');
+  const loanAt = dashboard.indexOf('OtoLoan.render(document');
+  const sellerAt = dashboard.indexOf('OtoSeller.render(');
+  assert.ok(flipAt > 0 && loanAt > flipAt && loanAt < sellerAt, 'kredi kâr hesabından sonra, satıcı kartından önce');
+});

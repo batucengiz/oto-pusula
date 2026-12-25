@@ -106,8 +106,9 @@
     }
   }
 
-  // Panel ilan detayı için katlanır araç. options: { price (öneri), storage: { load, save } }.
-  function render(doc, { price = null, storage = { load, save } } = {}) {
+  // Panel ve popup ilan detayı için katlanır araç.
+  // options: { price (ilan fiyatı), target (pazarlık hedefi, varsa kısayol düğmesi), storage: { load, save } }.
+  function render(doc, { price = null, target = null, storage = { load, save } } = {}) {
     const el = (tag, className, text) => {
       const node = doc.createElement(tag);
       if (className) node.className = className;
@@ -153,7 +154,20 @@
     );
     const reset = el('button', 'secondary', 'Temizle');
     reset.type = 'button';
-    box.append(form, out, reset, foot);
+    const actions = el('div', 'loan-actions');
+    // Pazarlık hedefi ilan fiyatından düşükse tek tıkla o fiyatla hesaplanır; alan elle de değiştirilebilir.
+    const goal = amount(target);
+    if (goal && goal < amount(price)) {
+      const useTarget = el('button', 'secondary loan-target', `Pazarlık hedefiyle (${lira(goal)})`);
+      useTarget.type = 'button';
+      useTarget.addEventListener('click', () => {
+        fields.price.value = goal.toLocaleString('tr-TR');
+        draw();
+      });
+      actions.append(useTarget);
+    }
+    actions.append(reset);
+    box.append(form, out, actions, foot);
 
     const read = () => ({
       price: amount(fields.price.value) || amount(price),

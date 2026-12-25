@@ -2,6 +2,13 @@
 
 Her sürümün paketi GitHub'daki [Releases](https://github.com/batucengiz/oto-pusula/releases) sayfasındadır.
 
+## 7.48.0 — 2026-12-25
+
+- **Kredi hesaplayıcı artık popup'ta da var.** İlan sayfasını analiz edince, pazarlık kutusunun altında katlanır "Kredi hesaplayıcı" çıkar: araç fiyatı ilandan gelir; peşinat, vade (12/24/36/48 ay), bankanın verdiği aylık faiz, dosya masrafı ve isteğe bağlı aylık gelirle aylık taksit, toplam geri ödeme, toplam faiz, araca toplam ödeme ve taksit/gelir oranı hesaplanır. Faiz oranı her zaman kullanıcının girdisidir; eklentide hazır oran yoktur.
+- **Panelde kredi hesaplayıcı kâr hesabının hemen altına taşındı** (önceden satıcı kartının altındaydı).
+- **"Pazarlık hedefiyle" kısayolu:** pazarlık hedefi ilan fiyatından düşükse tek tıkla taksit o fiyatla hesaplanır.
+- Yeni depolama anahtarı yok (son girdiler yine `otoPusula_loan` altında, yedek listesinde kayıtlı).
+
 ## 7.46.0 — 2026-11-01
 
 - **Katalog: paket ve motor önerisi olan model sayısı 291'den 396'ya çıktı (105 model daha), hepsi kaynaklı.** Kaynak: arabam.com'daki ikinci el ilan başlıkları ve sürüm sayfaları ("Hyundai i40 1.7 CRDi Executive", "Alfa Romeo 147 1.6 TS Distinctive" gibi; yaklaşık 110 model arandı). Ad yalnızca ilan başlığında gerçekten geçiyorsa eklendi; yazım katalogdaki biçime çekildi (TDi → TDI, Mjet → Multijet, ie → i.e.). Eklenenler arasında Tofaş Şahin, Kartal, Doğan; VW Touran, Sharan, Up, Passat Variant, Beetle, Caravelle, Multivan, Crafter, Lupo; Ford Galaxy, S-Max, Mustang; Hyundai i40, ix20, Matrix, Ioniq, Sonata, Atos, Starex; Opel Mokka X, Crossland X, Adam, Agila, Omega, Kadett, Vivaro, Frontera; Peugeot 405, 406, 807, Expert, Boxer; Citroen DS3, Saxo, C2, Jumpy, Jumper; Alfa Romeo 147, 156, 159, MiTo, Giulia, Stelvio, Spider; Kia Optima, Soul, Carens; Mazda2, MX-5, 323; Nissan Almera, Sunny, Patrol, Murano; Mitsubishi Outlander, Pajero, Eclipse Cross, Carisma, Galant; Volvo V50, XC70, C30, C70; Land Rover Defender, Freelander, Evoque, Range Rover Sport, Velar; Mercedes CLK, SLK, Sprinter, Viano, V Serisi; Porsche Cayenne, Macan; Chery Tiggo 7 Pro / 8 Pro ve diğerleri.
