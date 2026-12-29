@@ -1123,6 +1123,11 @@
           pace
         })
       );
+    // Kredi hesaplayıcı (loan.js), kâr hesabının hemen altında; faiz, vade ve gelir son girdilerle bu cihazda hatırlanır.
+    if (isListing && globalThis.OtoLoan)
+      content.append(
+        globalThis.OtoLoan.render(document, { price: vehicle.price, target: advice.offer?.target || null })
+      );
     // Galeri ilanıysa aynı satıcının kayıttaki diğer ilanları ve fiyat eğilimi (seller.js).
     if (isListing && globalThis.OtoSeller) {
       const sellerCard = globalThis.OtoSeller.render(
@@ -1132,8 +1137,6 @@
       );
       if (sellerCard) content.append(sellerCard);
     }
-    // Kredi hesaplayıcı (loan.js): faiz, vade ve gelir son girdilerle bu cihazda hatırlanır.
-    if (isListing && globalThis.OtoLoan) content.append(globalThis.OtoLoan.render(document, { price: vehicle.price }));
     content.append(element('h3', '', 'Fiyat nasıl hesaplandı?'));
     content.append(element('p', 'detail-text', result.reason));
     core.paceLines(pace, vehicle).forEach(line => content.append(element('p', 'detail-text', line)));
