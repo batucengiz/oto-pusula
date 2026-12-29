@@ -2,6 +2,16 @@
 
 Her sürümün paketi GitHub'daki [Releases](https://github.com/batucengiz/oto-pusula/releases) sayfasındadır.
 
+## 7.50.0 — 2026-12-29
+
+- **Yapay zeka artık her soruda eklentinin o konudaki hesabını görüyor (etkisiz, genel cevaplar sorunu).** Eskiden her soru, 25 kurallı uzun talimatın altına tek başına gidiyordu; model hangi bilginin soruya ait olduğunu seçemeyip herkese uyan "ekspertiz yaptırın" cevapları veriyordu. Şimdi eklenti soruyu konusuna göre ayırır (fiyat, teklif, satıcı soruları, ekspertiz, açıklama, km, kaporta, kıyas, genel), o konudaki kendi hesabını (teklif rakamları ve gerekçeleri, kontrol listesi, boyalı/değişen parçalar, km yorumu, benzer ilanlar…) sorunun yanına koyar ve modele konuya özel bir görev verir ("teklif rakamlarını aynen ver, satıcıya 2 örnek cümle yaz", "bu marka/model/motorun kronik noktalarını ekle" gibi). İki parçalı sorularda ("teklif ne olmalı, boyası önemli mi?") iki konu da gelir. Piyasa tahmini yoksa model yüzde uydurmaya zorlanmaz.
+- **Cihazdaki yapay zeka (Gemini Nano) için kısa talimat.** Chrome'un yerleşik modeli resmi olarak yalnızca İngilizce, Japonca, İspanyolca, Almanca ve Fransızcayı destekliyor; 8.000 karakterlik Türkçe talimatta kayboluyordu. Artık ona yaklaşık 2.000 karakterlik özet verilir (açıklamadaki risk uyarıları korunur); ayrıntı her soruda sorunun yanında gelir.
+- **Zayıf cevap yerine eklentinin cevabı.** Cihazdaki model boş, kaçamak, İngilizce ya da aynı satırı tekrarlayan bir cevap verirse eklentinin kendi hesaplarıyla kurulan Türkçe cevap gösterilir ve Gemini anahtarı önerilir.
+- **Uydurma rakam düzeltme turu.** Cevapta ilan verilerinde olmayan bir tutar, yüzde ya da ilan numarası varsa model bir kez "yalnızca verilen rakamlarla yeniden yaz" diye düzeltmeye çağrılır; düzeltme daha iyiyse o gösterilir, değilse ilk cevap eskisi gibi uyarıyla kalır.
+- **Hazır sorular ilana göre sıralanıyor.** Açıklamada risk ifadesi varsa "Açıklamada şüpheli bir şey var mı?", boyalı/değişen parça varsa onun sorusu başa gelir; "Volkswagen Passat 1.6 TDI kronik sorunları neler?" gibi modelin adıyla soru eklenir.
+- İlan bilgilerinde "benzer ilanların %X'i daha ucuz" cümlesi iki kez yazılıyordu, bire indi.
+- Test: değerlendirme setine 5 yeni test (her senaryo × her soru için odaklı istemde uydurma rakam yok, doğru veri seçimi, kısa talimat boyutu, düzeltme turu, hazır sorular) ve popup'ta düzeltme turu ile İngilizce cevap senaryoları eklendi.
+
 ## 7.49.0 — 2026-12-25
 
 - **Takipteki (★) ilanda fiyat düştü bildirimi.** Takibe aldığın bir ilanın fiyatı düşünce panele bildirim düşer; kayıtlı arama kurman gerekmez. Bildirim "★ Takip listen" adıyla Bildirimler'de görünür (eski fiyat üstü çizili, yeni fiyat ve indirim yüzdesi), zil ve eklenti simgesindeki sayıya eklenir, masaüstü bildirimi açıksa (sessiz saatler dışında) "Oto Pusula · takipteki ilanın" başlığıyla çıkar.
