@@ -305,3 +305,102 @@ test(
     }
   }
 );
+
+// --- Soruya odaklı istem (7.49.0): "etkisiz, genel cevap" sorununun çözümü. ---
+test('odaklı istem: her soruda eklentinin o konudaki hazır verisi ve konuya özel görev gider, rakam uydurmaz', () => {
+  for (const [name, context] of Object.entries(SCENARIOS)) {
+    const source = assistant.systemPrompt(assistant.facts(context));
+    for (const [question, intent] of QUESTIONS) {
+      const prompt = assistant.turnPrompt(question, context);
+      const label = `${name} / ${question}`;
+      if (intent === 'offtopic') {
+        assert.equal(prompt, question, `${label}: konu dışı soruya veri eklenmez`);
+        continue;
+      }
+      assert.ok(prompt.startsWith(`SORU: ${question}`), label);
+      assert.match(prompt, /HAZIR VERİSİ/, label);
+      assert.match(prompt, /\nGÖREV: \S/, label);
+      assert.doesNotMatch(prompt, /yapay zeka olmadan|yapay zeka gerekiyor/, `${label}: yedek cevap kalıbı sızmaz`);
+      // Hazır veri yalnızca eklentinin hesabından gelir: içindeki her tutar ve yüzde ilan bilgilerinde vardır.
+      assert.deepEqual(
+        assistant.checkAnswer(prompt, { source }).filter(issue => ['number', 'percent'].includes(issue.kind)),
+        [],
+        label
+      );
+      assert.ok(prompt.length < 3500, `${label}: ${prompt.length} karakter`);
+    }
+  }
+});
+
+test('odaklı istem: soruya ait veri doğru seçilir; iki parçalı soruda iki konu da gelir', () => {
+  const { temiz, boyali, tahminsiz, dizel } = SCENARIOS;
+  assert.match(assistant.turnPrompt('Ne kadar teklif vermeliyim?', boyali), /Açılış teklifi \*\*[\d.]+ TL\*\*/);
+  assert.match(assistant.turnPrompt('Bu fiyata değer mi?', temiz), /%6 altında/);
+  assert.match(assistant.turnPrompt('boyası değişeni var mı', boyali), /Değişen: Motor Kaputu/);
+  assert.match(assistant.turnPrompt('Bu modelin kronik sorunları neler?', dizel), /DPF/);
+  assert.match(assistant.turnPrompt('Açıklamada şüpheli bir şey var mı?', dizel), /şanzıman yapıldı/);
+  // Piyasa tahmini yoksa model yüzde/fırsat puanı söylemeye zorlanmaz.
+  const none = assistant.turnPrompt('Bu fiyata değer mi?', tahminsiz);
+  assert.match(none, /piyasa tahmini yok: fiyat için rakam ya da yüzde uydurma/);
+  assert.doesNotMatch(none, /yüzde ve fırsat puanıyla/);
+  const both = assistant.turnPrompt('Teklif ne olmalı, boyası önemli mi?', boyali);
+  assert.deepEqual(assistant.intentsOf('Teklif ne olmalı, boyası önemli mi?'), ['offer', 'body']);
+  assert.match(both, /Açılış teklifi/);
+  assert.match(both, /Değişen: Motor Kaputu/);
+  assert.match(both, /örnek cümle.*kozmetik mi, yapısal mı/s);
+  assert.equal(assistant.turnPrompt('   ', temiz), '');
+});
+
+test('cihazdaki model: kısa sistem metni temel bilgileri ve uyarıları tutar, uzun listeleri atar', () => {
+  for (const [name, context] of Object.entries(SCENARIOS)) {
+    const lines = assistant.facts(context);
+    const lite = assistant.liteSystemPrompt(lines);
+    const full = assistant.systemPrompt(lines);
+    assert.ok(lite.length < 3000, `${name}: ${lite.length}`);
+    assert.ok(lite.length < full.length / 2, `${name}: tam metnin yarısından kısa`);
+    assert.match(lite, /İlan fiyatı: [\d.]+ TL/, name);
+    assert.match(lite, /Yalnızca Türkçe yaz/, name);
+    assert.doesNotMatch(lite, /Benzer ilan:|Satıcıya sorulması|UZMAN BİLGİSİ/, name);
+  }
+  assert.match(
+    assistant.liteSystemPrompt(assistant.facts(SCENARIOS.dizel)),
+    /İlan açıklamasında dikkat – Mekanik arıza/,
+    'açıklamadaki risk küçük modelde de kalır'
+  );
+  assert.ok(
+    assistant.liteSystemPrompt(assistant.facts(SCENARIOS.boyali), 7).length <
+      assistant.liteSystemPrompt(assistant.facts(SCENARIOS.boyali)).length
+  );
+});
+
+test('düzeltme turu: uydurma rakamlar modele geri söylenir; temiz cevapta düzeltme istenmez', () => {
+  const source = assistant.systemPrompt(assistant.facts(SCENARIOS.temiz));
+  for (const { answer, ok, kind, count } of FAKE) {
+    const issues = assistant.checkAnswer(answer, { source, count });
+    const prompt = assistant.repairPrompt(issues);
+    if (ok || !['number', 'percent', 'listing'].includes(kind)) assert.equal(prompt, '', answer);
+    else {
+      assert.match(prompt, /verilerde olmayan bilgi var/, answer);
+      assert.match(prompt, /yalnızca verilen bilgilerden aynen al/, answer);
+    }
+  }
+  assert.match(assistant.repairPrompt(assistant.checkAnswer(FAKE[2].answer, { source })), /777\.000 TL/);
+});
+
+test('hazır sorular: ilanda öne çıkan konu başa gelir, hepsi doğru konuya yönlenir', () => {
+  const { temiz, boyali, tahminsiz, dizel } = SCENARIOS;
+  for (const [name, context] of Object.entries(SCENARIOS)) {
+    const list = assistant.smartSuggestions(context);
+    assert.equal(list.length, assistant.SUGGESTIONS.length, name);
+    assert.equal(new Set(list).size, list.length, `${name}: tekrar yok`);
+    for (const item of list) assert.notEqual(assistant.fallbackIntent(item), 'offtopic', `${name} / ${item}`);
+    assert.equal(list.filter(item => /kronik/.test(item)).length, 1, `${name}: tek kronik sorusu`);
+  }
+  assert.equal(assistant.smartSuggestions(dizel)[0], 'Açıklamada şüpheli bir şey var mı?');
+  assert.equal(assistant.fallbackIntent(assistant.smartSuggestions(boyali)[0]), 'body');
+  assert.ok(assistant.smartSuggestions(dizel).includes('Volkswagen Passat 1.6 TDI kronik sorunları neler?'));
+  assert.equal(assistant.fallbackIntent('Volkswagen Passat 1.6 TDI kronik sorunları neler?'), 'inspection');
+  assert.match(assistant.smartSuggestions(tahminsiz).join('|'), /Piyasa tahmini yokken/);
+  assert.ok(assistant.smartSuggestions(temiz).includes('Ne kadar teklif vermeliyim?'));
+  assert.deepEqual(assistant.smartSuggestions(null), assistant.SUGGESTIONS);
+});
