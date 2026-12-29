@@ -162,7 +162,7 @@
       chrome.notifications.create(`oto-pusula-${Date.now()}`, {
         type: 'basic',
         iconUrl: chrome.runtime.getURL('icons/icon128.png'),
-        title: 'Oto Pusula · kayıtlı aramaların',
+        title: fresh.every(alerts.isWatch) ? 'Oto Pusula · takipteki ilanın' : 'Oto Pusula · kayıtlı aramaların',
         message: `${alerts.summarize(fresh, state.searches)} Panelde Bildirimler’e bak.`,
         priority: 0
       });
@@ -185,7 +185,15 @@
     const fresh = outcome.alerts || [];
     if (!fresh.length) return [];
     const nodes = [
-      element('h2', '', '🔔 KAYITLI ARAMALARINA UYANLAR'),
+      element(
+        'h2',
+        '',
+        fresh.every(alerts.isWatch)
+          ? '🔔 TAKİPTEKİ İLANDA FİYAT DÜŞTÜ'
+          : fresh.some(alerts.isWatch)
+            ? '🔔 TAKİPTEKİLER VE KAYITLI ARAMALARIN'
+            : '🔔 KAYITLI ARAMALARINA UYANLAR'
+      ),
       element('p', 'since-summary', alerts.summarize(fresh, outcome.state.searches))
     ];
     const records = new Map(outcome.evaluated.map(({ record }) => [record.id, record]));
@@ -202,7 +210,7 @@
           'span',
           '',
           item.kind === 'drop' && item.from
-            ? `İndirim: ${lira(item.from)} → ${lira(item.price)}`
+            ? `${alerts.isWatch(item) ? '★ Takipteki ilan · ' : ''}İndirim: ${lira(item.from)} → ${lira(item.price)}`
             : `Yeni ilan · ${lira(item.price)}`
         ),
         ...(Number.isFinite(item.gap) && Math.round(Math.abs(item.gap) * 100)

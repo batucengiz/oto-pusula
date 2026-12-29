@@ -587,6 +587,8 @@
       body.append(row);
       return;
     }
+    // Takipteki (★) ilanlardan okunmamış fiyat düşüşü bildirimi olanlar satırda rozetle gösterilir.
+    const watchDrops = globalThis.OtoAlerts?.watchDrops(state.alerts) || new Map();
     for (const entry of entries.slice(0, 500)) {
       const { record, result, change, age, advice } = entry;
       const row = element('tr', 'clickable');
@@ -617,6 +619,8 @@
         )
       );
       if (advice.flags.length) nameCell.append(flagBadges(advice.flags));
+      const watchDrop = watchDrops.get(record.id);
+      if (watchDrop) nameCell.append(watchDropBadge(watchDrop));
       // Numarası kullanıcı tarafından kaydedilmiş ilanlarda satırdan doğrudan WhatsApp açılır.
       const waLink = record.sellerPhone && listingTools.whatsappLink(record.sellerPhone, record);
       if (waLink) {
@@ -988,6 +992,22 @@
       return grade ? { ...rest, grade } : rest;
     });
     if (save({ ...state, stock })) showDetail(stock.find(vehicle => vehicle.id === id));
+  }
+
+  // "↓ Fiyat düştü ₺1.250.000 → ₺1.190.000"; tıklanınca Bildirimler'de takipteki indirimler açılır.
+  function watchDropBadge(item) {
+    const text = item.from ? `↓ Fiyat düştü ${lira(item.from)} → ${lira(item.price)}` : '↓ Fiyat düştü';
+    const badge = element('button', 'badge warn watch-drop', text);
+    badge.type = 'button';
+    badge.title = 'Takipteki ilanın fiyatı düştü. Bildirimlerde gör.';
+    badge.addEventListener('click', event => {
+      event.stopPropagation();
+      const filter = $('alerts-filter');
+      if (filter) filter.value = 'watch';
+      showView('alerts');
+      alertsView?.render();
+    });
+    return badge;
   }
 
   function showDetail(vehicle) {
