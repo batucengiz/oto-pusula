@@ -378,7 +378,11 @@ test('popup: ilan sayfasında soru sorulur, cevap ilan bilgileriyle cihazdaki mo
   assert.equal(calls.create.length, 1);
   assert.match(calls.create[0].initialPrompts[0].content, /İlan fiyatı: 850\.000 TL/);
   assert.match(calls.create[0].initialPrompts[0].content, /Kaporta/);
-  assert.deepEqual(calls.prompts, ['Bu fiyata değer mi?']);
+  // Soru, eklentinin o konudaki hazır verisi ve konuya özel görevle birlikte gider.
+  assert.equal(calls.prompts.length, 1);
+  assert.match(calls.prompts[0], /^SORU: Bu fiyata değer mi\?/);
+  assert.match(calls.prompts[0], /HAZIR VERİSİ/);
+  assert.match(calls.prompts[0], /GÖREV: /);
   const texts = walk(chat).map(node => node.textContent);
   assert.ok(texts.includes('Bu fiyata değer mi?'));
   assert.ok(texts.includes('Fiyat piyasanın biraz altında.'));
@@ -713,7 +717,8 @@ test('popup: yapay zeka hata verirse, takılırsa ya da boş cevap verirse popup
       },
       expect: /kapasitesini aştı/
     },
-    { name: 'boş cevap', session: { prompt: async () => '' }, expect: /Cevap üretilemedi/ },
+    // Cihazdaki model boş cevap verirse eklentinin kendi hesaplarıyla kurulan cevap gösterilir.
+    { name: 'boş cevap', session: { prompt: async () => '' }, expect: /eklentinin kendi hesapları gösteriliyor/ },
     {
       name: 'akış ortasında hata',
       session: {
@@ -1041,7 +1046,10 @@ test('popup: cevap biçimli gösterilir, kopyalanır, yeniden sorulur; başlang�
   assert.equal(cards.length, 4);
   assert.ok(walk(chat).some(node => /Fiat Egea hakkında/.test(node.textContent)));
   await cards[0].click();
-  assert.deepEqual(prompts, ['Bu fiyata değer mi?']);
+  assert.deepEqual(
+    prompts.map(text => text.split('\n')[0]),
+    ['SORU: Bu fiyata değer mi?']
+  );
   const rich = walk(chat).find(node => /chat-rich/.test(node.className));
   assert.ok(walk(rich).some(node => node.className === 'chat-lead'));
   assert.ok(walk(rich).some(node => node.tag === 'h4' && node.textContent === 'Riskler'));
@@ -1058,7 +1066,10 @@ test('popup: cevap biçimli gösterilir, kopyalanır, yeniden sorulur; başlang�
   await walk(chat)
     .find(node => node.textContent === 'Yeniden sor')
     .click();
-  assert.deepEqual(prompts, ['Bu fiyata değer mi?', 'Bu fiyata değer mi?']);
+  assert.deepEqual(
+    prompts.map(text => text.split('\n')[0]),
+    ['SORU: Bu fiyata değer mi?', 'SORU: Bu fiyata değer mi?']
+  );
 });
 
 const SEARCH_HEADERS = ['', 'Model', 'İlan Başlığı', 'Yıl', 'KM', 'Renk', 'Fiyat', 'İlan Tarihi', 'İl / İlçe'];
@@ -2153,4 +2164,64 @@ test('"eksper yorumlananlardan seç" yalnızca eksper yorumu olan ilanları değ
   const empty = assistant.listContext('Eksper yorumlananlardan seç', entries.slice(2), new Date('2026-10-27'));
   assert.equal(empty.noMatch, true);
   assert.match(empty.lines.join('\n'), /Eksper yorumu çıkarılmış ilan yok/);
+});
+
+// 7.49.0: uydurma rakamda model bir kez düzeltmeye çağrılır; İngilizceye kayan küçük model cevabı yerine eklentinin
+// kendi hesapları gösterilir.
+function scriptedModel(answers) {
+  const prompts = [];
+  const api = {
+    availability: async () => 'available',
+    create: async () => ({
+      prompt: async text => {
+        prompts.push(text);
+        return answers[Math.min(prompts.length - 1, answers.length - 1)];
+      },
+      destroy() {}
+    })
+  };
+  return { api, prompts };
+}
+
+test('popup: cevapta uydurma tutar varsa model bir kez düzeltir, düzeltilmiş cevap uyarısız gösterilir', async () => {
+  const { api, prompts } = scriptedModel([
+    '**Kısa cevap:** 777.000 TL ile başlayın, ilan fiyatı 850.000 TL; pazarlık payı var.',
+    '**Kısa cevap:** İlan fiyatı 850.000 TL; piyasa tahmini olmadığı için teklif rakamı veremiyorum.'
+  ]);
+  const chat = await popupWithModel(api);
+  await walk(chat)
+    .find(node => node.className === 'chat-chip')
+    .click();
+  for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /verilerde olmayan bilgi var \(Verilerde olmayan tutar: 777\.000 TL\)/);
+  const texts = walk(chat).map(node => node.textContent);
+  assert.ok(texts.some(text => /teklif rakamı veremiyorum/.test(text)));
+  assert.ok(!texts.some(text => /777\.000/.test(text)), 'hatalı cevap ekranda kalmaz');
+  assert.ok(!texts.some(text => /^Dikkat:/.test(text)));
+});
+
+test('popup: düzeltme de uydurursa ilk cevap uyarıyla kalır; ikinci kez düzeltme istenmez', async () => {
+  const { api, prompts } = scriptedModel([
+    '**Kısa cevap:** Teklif olarak 777.000 TL ile başlayın, 815.000 TL hedefleyin.'
+  ]);
+  const chat = await popupWithModel(api);
+  await walk(chat)
+    .find(node => node.className === 'chat-chip')
+    .click();
+  for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(prompts.length, 2);
+  assert.ok(walk(chat).some(node => /^Dikkat: Verilerde olmayan tutar/.test(node.textContent)));
+});
+
+test('popup: cihazdaki model İngilizce cevap verirse eklentinin kendi hesaplarıyla Türkçe cevap gösterilir', async () => {
+  const { api } = scriptedModel(['The price is good and you should buy this car, however check the tramer first.']);
+  const chat = await popupWithModel(api);
+  await walk(chat)
+    .find(node => node.className === 'chat-chip')
+    .click();
+  for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
+  const texts = walk(chat).map(node => node.textContent);
+  assert.ok(texts.some(text => /eklentinin kendi hesapları gösteriliyor/.test(text)));
+  assert.ok(!texts.some(text => /you should buy/.test(text)));
 });

@@ -243,7 +243,8 @@
       lines.push(
         'Eklenti bu ilan için teklif önermiyor (piyasa tahmini yetersiz ya da ağır hasar var); rakam uydurma.'
       );
-    if (typeof result?.position === 'number' && result.count >= 4)
+    // Teklif gerekçelerinde zaten geçiyorsa aynı cümle ikinci kez yazılmaz (küçük model tekrara kayıyordu).
+    if (typeof result?.position === 'number' && result.count >= 4 && !advice?.offer)
       lines.push(`Benzer ilanların %${Math.round(result.position * 100)}'i (yıl/km düzeltmesiyle) bu araçtan ucuz.`);
     lines.push(...comparableLines(result));
     lines.push(`Satıcıya sorulması önerilenler: ${sellerQuestions({ record, body, advice }).join(' | ')}`);
@@ -831,8 +832,9 @@
 
   // Cevabı parça parça üretir; akış desteklenmiyorsa tek seferde ister. Her adımda o ana kadarki metni bildirir.
   // Süre sınırını aşan istek iptal edilir; aşırı uzun cevap kesilir. Hata, çağırana tek bir istisna olarak döner.
-  async function ask(session, text, onText, { timeoutMs = TIMEOUT_MS, maxChars = MAX_ANSWER } = {}) {
-    const input = question(text);
+  // prompt: modele giden metin (soru + eklentinin hazır verisi); verilmezse yalnızca soru gönderilir.
+  async function ask(session, text, onText, { timeoutMs = TIMEOUT_MS, maxChars = MAX_ANSWER, prompt } = {}) {
+    const input = question(text) ? String(prompt || question(text)) : '';
     if (!input) return '';
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const options = controller ? { signal: controller.signal } : undefined;
@@ -976,9 +978,8 @@
       : `İlan, piyasa ortasının ${percent(result.gap)} üstünde (${result.status}).`;
   }
 
-  function fallbackAnswer(text, context) {
+  function fallbackAnswer(text, context, intent = fallbackIntent(text)) {
     const { record, result, body, advice, textFlags = [], expertise = [], today = new Date() } = context;
-    const intent = fallbackIntent(text);
     const out = [];
     if (intent === 'offtopic')
       return `**Kısa cevap:** Ben yalnızca araçlar ve bu ilan hakkında yardımcı olabiliyorum.\n\nŞunları sorabilirsiniz:\n${bullets(SUGGESTIONS.slice(0, 4)).join('\n')}`;
@@ -1218,7 +1219,134 @@
       : 'Yapay zeka şu an cevap veremedi. Biraz sonra tekrar deneyin.';
   }
 
+  // --- Soruya odaklı istem: "etkisiz/genel cevap" sorununun çözümü. ---
+  // Eskiden her soru, 25 kurallı uzun sistem metninin altına çıplak gönderiliyordu; model hangi verinin bu soruya
+  // ait olduğunu seçemeyip herkese uyan "ekspertiz yaptırın" cevapları veriyordu. Artık eklenti soruyu konusuna
+  // göre sınıflandırır, o konudaki kendi hesabını (teklif, kontrol listesi, kaporta, km yorumu…) sorunun hemen
+  // yanına koyar ve modele o konuya özel bir görev verir. Model hesap yapmaz; hazır veriyi yorumlar ve tamamlar.
+  const TASKS = {
+    price:
+      'Fiyatın piyasaya göre durumunu ilk cümlede yüzde ve fırsat puanıyla net söyle; sonra bu ilanı ucuz ya da pahalı yapan 2-3 somut nedeni (yıl, km, kaporta, uyarılar) ve alınırsa dikkat edilecek en önemli tek riski yaz.',
+    offer:
+      'Eklentinin açılış, hedef ve en fazla rakamlarını aynen ver; gerekçelere dayanan, satıcıya söylenebilecek 2 kısa ve kibar örnek cümle yaz. Yeni rakam üretme.',
+    seller:
+      'Hazır soruları bu ilana göre önem sırasıyla ver; her sorunun yanına cevabının neden önemli olduğunu yarım cümleyle ekle.',
+    inspection:
+      'Hazır kontrol listesini önem sırasıyla ver ve bu marka, model ve motorun bilinen kronik noktalarını ekle; emin değilsen “genelde” diye belirt, uydurma.',
+    description:
+      'Satıcının cümlelerini tek tek yorumla: ne anlama gelebilir, satıcıya nasıl doğrulatılır. Risk ifadesi yoksa bunu açıkça söyle.',
+    km: 'Yıllık ortalamayı ve hazır km yorumunu kullan; bu kilometrede bu motor ve vites için yaklaşan bakım kalemlerini somut olarak say.',
+    body: 'Boyalı ve değişen parçaları tek tek yorumla (kozmetik mi, yapısal mı), ikinci el değerine etkisini ve tramer sorgusunu anlat.',
+    compare:
+      'Benzer ilanlarla yıl, km ve düzeltilmiş fiyat üzerinden somut kıyas yap; farkın olası nedenini (yıl, km, donanım, kaporta, satıcı tipi) söyle.',
+    general:
+      'Soruyu bu aracın marka, model, motor, yıl ve kilometresine özel cevapla; herkese uyan genel tavsiye listesi verme. Emin olmadığın rakamı aralık ve “genelde” ile ver.'
+  };
+
+  const NO_ESTIMATE_TASK =
+    'Eklentinin piyasa tahmini yok: fiyat için rakam ya da yüzde uydurma. Fiyatı yıl, km, kaporta ve uyarılara göre nitel olarak yorumla ve kullanıcıya benzer ilanları açarak tahmini nasıl güçlendireceğini söyle.';
+
+  // Sorudaki konular (en fazla 2): "teklif ne olmalı, boyası önemli mi" gibi iki parçalı sorular ikisini de alır.
+  function intentsOf(text, max = 2) {
+    const folded = fold(text);
+    const found = INTENTS.filter(([, pattern]) => pattern.test(folded)).map(([name]) => name);
+    if (found.includes('offtopic')) return ['offtopic'];
+    return found.length ? found.slice(0, max) : ['general'];
+  }
+
+  // Yedek cevabın gövdesi istem içinde "hazır veri" olarak kullanılır: kalıp cümleler ve yapay zeka notları atılır.
+  function focusText(text, context, intent) {
+    return fallbackAnswer(text, context, intent)
+      .split('\n')
+      .filter(line => line !== NO_AI && !/yapay zeka (gerekiyor|bağlantısı gerekiyor)/.test(line))
+      .map(line => line.replace(/^\*\*Kısa cevap:\*\* /, 'Eklentinin sonucu: '))
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function turnPrompt(text, context, { maxChars = 2400 } = {}) {
+    const asked = question(text);
+    if (!asked) return '';
+    const intents = intentsOf(asked);
+    if (intents[0] === 'offtopic' || !context?.record) return asked;
+    const focus = intents
+      .map(intent => focusText(asked, context, intent))
+      .join('\n\n')
+      .slice(0, maxChars);
+    return [
+      `SORU: ${asked}`,
+      '',
+      'EKLENTİNİN BU SORU İÇİN HAZIR VERİSİ (rakamları aynen kullan; yalnızca tekrar etme, yorumla ve tamamla):',
+      focus,
+      '',
+      `GÖREV: ${intents.map(intent => (intent === 'price' && !context.result?.center ? NO_ESTIMATE_TASK : TASKS[intent])).join(' ')}`,
+      '“**Kısa cevap:**” cümlesi soruya doğrudan cevap versin. “Ekspertiz yaptırın” gibi genel öğütleri en fazla bir kez söyle.'
+    ].join('\n');
+  }
+
+  // Cihazdaki küçük model (Gemini Nano) için kısa sistem metni. Nano resmi olarak Türkçeyi desteklemiyor ve
+  // 8.000 karakterlik kural listesinde kayboluyordu; ona yalnızca temel kurallar ve özet bilgi verilir, soruya ait
+  // ayrıntı turnPrompt ile sorunun yanında gelir.
+  // Küçük modelde de kalması gereken uyarılar (açıklamadaki risk ifadeleri, ekspertiz özeti) kısaltılarak tutulur;
+  // benzer ilanlar, açıklama metni ve uzun listeler soruya göre turnPrompt'ta gelir.
+  const LITE_DROP =
+    /^(Benzer ilan:|Satıcının ilan açıklamasından|Ekspertizde baktırılması|Ekspertiz yorumu:|Satıcıya sorulması)/;
+  function liteFacts(lines, max = 14) {
+    return lines
+      .filter(line => !LITE_DROP.test(line))
+      .map(line => clean(line, 220))
+      .slice(0, max);
+  }
+
+  function liteSystemPrompt(lines, max = 14) {
+    return [
+      'Sen Oto Pusula eklentisinin ikinci el araç danışmanısın. Kullanıcı sahibinden.com’da bu ilana bakıyor.',
+      'Yalnızca Türkçe yaz. İlk cümle “**Kısa cevap:**” ile başlasın ve soruya doğrudan cevap versin; sonra en fazla 5 kısa madde yaz.',
+      'Rakamları yalnızca verilen bilgilerden aynen al; yeni fiyat, yüzde ya da ilan numarası uydurma. Bilgi yoksa “ilanda yok” de.',
+      'Araçlar dışındaki konularda tek cümleyle yalnızca araçlar konusunda yardımcı olabildiğini söyle.',
+      '',
+      'İLAN BİLGİLERİ:',
+      ...liteFacts(lines, max).map(line => `- ${line}`)
+    ].join('\n');
+  }
+
+  // Cevap denetimi uydurma tutar, yüzde ya da ilan numarası bulursa model bir kez düzeltmeye çağrılır.
+  const SERIOUS = ['number', 'percent', 'listing'];
+  const seriousIssues = issues => (issues || []).filter(issue => SERIOUS.includes(issue.kind));
+  function repairPrompt(issues) {
+    const list = seriousIssues(issues).map(issue => issue.text);
+    if (!list.length) return '';
+    return `Önceki cevabında verilerde olmayan bilgi var (${list.join('; ')}). Aynı soruyu yeniden cevapla: rakam ve ilan numaralarını yalnızca verilen bilgilerden aynen al, bilmediğin rakamı yazma. Özür dileme, doğrudan düzeltilmiş cevabı yaz.`;
+  }
+
+  // İlana göre sıralanan hazır sorular: ilanda öne çıkan konu (açıklama uyarısı, boyalı parça, şemasız kaporta,
+  // teklif, modele özgü kronik sorunlar) başa gelir; geri kalanı sabit listeden tamamlanır.
+  function smartSuggestions(context, max = SUGGESTIONS.length) {
+    const record = context?.record;
+    if (!record) return SUGGESTIONS.slice(0, max);
+    const { body, textFlags = [], advice, result } = context;
+    const first = [];
+    if (textFlags.length) first.push('Açıklamada şüpheli bir şey var mı?');
+    if (body?.known && (body.changed.length || body.painted.length))
+      first.push('Boyalı/değişen parçalar ne kadar önemli?');
+    if (!body?.known) first.push('Kaporta şeması yok, neye dikkat edeyim?');
+    first.push(result?.center ? 'Bu fiyata değer mi?' : 'Piyasa tahmini yokken fiyatı nasıl yorumlarım?');
+    if (advice?.offer) first.push('Ne kadar teklif vermeliyim?');
+    const name = [record.brand, record.model, record.engine].filter(Boolean).join(' ');
+    if (name) first.push(`${clean(name, 60)} kronik sorunları neler?`);
+    // Modelin adıyla sorulan kronik sorusu varsa genel "Bu modelin…" sorusu tekrar gösterilmez.
+    const rest = SUGGESTIONS.filter(item => !(name && /kronik/.test(item)));
+    return [...new Set([...first, ...rest])].slice(0, max);
+  }
+
   const api = {
+    intentsOf,
+    turnPrompt,
+    liteSystemPrompt,
+    repairPrompt,
+    seriousIssues,
+    smartSuggestions,
     fallbackIntent,
     fallbackAnswer,
     listFallbackAnswer,

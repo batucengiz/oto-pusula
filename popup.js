@@ -162,7 +162,7 @@
       chrome.notifications.create(`oto-pusula-${Date.now()}`, {
         type: 'basic',
         iconUrl: chrome.runtime.getURL('icons/icon128.png'),
-        title: 'Oto Pusula · kayıtlı aramaların',
+        title: fresh.every(alerts.isWatch) ? 'Oto Pusula · takipteki ilanın' : 'Oto Pusula · kayıtlı aramaların',
         message: `${alerts.summarize(fresh, state.searches)} Panelde Bildirimler’e bak.`,
         priority: 0
       });
@@ -185,7 +185,15 @@
     const fresh = outcome.alerts || [];
     if (!fresh.length) return [];
     const nodes = [
-      element('h2', '', '🔔 KAYITLI ARAMALARINA UYANLAR'),
+      element(
+        'h2',
+        '',
+        fresh.every(alerts.isWatch)
+          ? '🔔 TAKİPTEKİ İLANDA FİYAT DÜŞTÜ'
+          : fresh.some(alerts.isWatch)
+            ? '🔔 TAKİPTEKİLER VE KAYITLI ARAMALARIN'
+            : '🔔 KAYITLI ARAMALARINA UYANLAR'
+      ),
       element('p', 'since-summary', alerts.summarize(fresh, outcome.state.searches))
     ];
     const records = new Map(outcome.evaluated.map(({ record }) => [record.id, record]));
@@ -202,7 +210,7 @@
           'span',
           '',
           item.kind === 'drop' && item.from
-            ? `İndirim: ${lira(item.from)} → ${lira(item.price)}`
+            ? `${alerts.isWatch(item) ? '★ Takipteki ilan · ' : ''}İndirim: ${lira(item.from)} → ${lira(item.price)}`
             : `Yeni ilan · ${lira(item.price)}`
         ),
         ...(Number.isFinite(item.gap) && Math.round(Math.abs(item.gap) * 100)
@@ -486,6 +494,15 @@
           nodes.push(globalThis.OtoNegotiation.render(document, advice.offer, { heading: 'h2' }));
       } catch {
         /* pazarlık kutusu gösterilemedi */
+      }
+      // Kredi hesaplayıcı (loan.js): ilan fiyatı ve pazarlık hedefiyle aylık taksit; faiz kullanıcının girdisidir.
+      try {
+        if (raw?.kind === 'detail' && globalThis.OtoLoan)
+          nodes.push(
+            globalThis.OtoLoan.render(document, { price: record.price, target: advice.offer?.target || null })
+          );
+      } catch {
+        /* kredi hesaplayıcı gösterilemedi */
       }
       // Ek bilgiler analiz sonucunu asla bozmaz: bir hata olursa yalnızca bu satırlar atlanır.
       let textFlags = [];
@@ -1481,6 +1498,15 @@
           update: assistant.expertiseUpdateRule?.(lastChanges) || ''
         });
       } else if (chatSession) return chatSession;
+      else if (mode.kind === 'builtin')
+        // Cihazdaki küçük model kısa sistem metniyle çalışır; soruya ait ayrıntı her soruda turnPrompt ile gelir.
+        system = compact
+          ? assistant.liteSystemPrompt(chat.lines, 7)
+          : assistant.withContext(assistant.liteSystemPrompt(chat.lines), {
+              history: [...pastTurns, ...liveTurns].slice(-2),
+              saved: savedFacts().slice(0, 3),
+              update: assistant.expertiseUpdateRule?.(lastChanges) || ''
+            });
       else
         system = compact
           ? assistant.systemPrompt(assistant.compactFacts(chat.lines))
@@ -1623,7 +1649,17 @@
     }
 
     // Gemini'de dayanıklı katman yedek modellerle ~55 sn uğraşır; genel süre sınırı onu yarıda kesmesin.
-    const askOptions = () => (mode.kind === 'remote' ? { timeoutMs: assistant.REMOTE_TIMEOUT_MS } : undefined);
+    // Tek ilan sohbetinde soru, eklentinin o konudaki hazır verisi ve konuya özel görevle birlikte gönderilir.
+    let lastPrompt = '';
+    const askOptions = (question, prompt) => {
+      const text = prompt ?? (listMode ? '' : assistant.turnPrompt?.(question, chat.context) || '');
+      // Düzeltme isteği (prompt verilmiş) denetim kaynağına girmez: içinde hatalı rakamlar yazılı.
+      if (prompt === undefined) lastPrompt = text;
+      return {
+        ...(mode.kind === 'remote' ? { timeoutMs: assistant.REMOTE_TIMEOUT_MS } : {}),
+        ...(text ? { prompt: text } : {})
+      };
+    };
 
     // Hata kutusunun altındaki küçük tanı satırı: hangi model, ne kadar sürdü, ne döndü (anahtar ya da soru içermez).
     function diagnosisNode(error) {
@@ -1671,7 +1707,7 @@
       try {
         let answer;
         try {
-          answer = await assistant.ask(await session(question), question, show, askOptions());
+          answer = await assistant.ask(await session(question), question, show, askOptions(question));
         } catch (error) {
           // Karmaşık soruda tıkanmasın: bağlam küçültülüp bir kez daha denenir.
           if (compact || !assistant.retryable(error)) throw error;
@@ -1679,11 +1715,51 @@
           compact = true;
           status.textContent = 'Soru karmaşık; kısaltılmış bilgiyle tekrar deneniyor…';
           snap = null;
-          answer = await assistant.ask(await session(question), question, show, askOptions());
+          answer = await assistant.ask(await session(question), question, show, askOptions(question));
           status.textContent = '';
+        }
+        const countNow = () => (listMode ? take().view?.shown?.length : take().saved.length);
+        const issuesOf = text =>
+          assistant.checkAnswer(text, { source: `${lastSystem}\n${lastPrompt}`, count: countNow() });
+        // Uydurma tutar/yüzde/ilan numarası varsa model bir kez düzeltmeye çağrılır; düzeltme daha iyiyse o gösterilir.
+        const firstIssues = answer && assistant.seriousIssues ? assistant.seriousIssues(issuesOf(answer)) : [];
+        if (firstIssues.length) {
+          status.textContent = 'Cevaptaki rakamlar denetleniyor ve düzeltiliyor…';
+          try {
+            const fixed = await assistant.ask(
+              await session(question),
+              question,
+              show,
+              askOptions(question, assistant.repairPrompt(firstIssues))
+            );
+            if (fixed && assistant.seriousIssues(issuesOf(fixed)).length < firstIssues.length) answer = fixed;
+          } catch {
+            /* düzeltme olmazsa ilk cevap uyarıyla gösterilir */
+          }
+          status.textContent = '';
+        }
+        // Cihazdaki model boş ya da kaçamak cevap verdiyse eklentinin kendi hesaplarıyla kurulan cevap gösterilir.
+        let weakSwap = false;
+        // İngilizceye kayan ya da aynı satırı tekrarlayan cevap da zayıf sayılır (Nano Türkçeyi resmi desteklemiyor).
+        const broken = text =>
+          assistant.weakAnswer(text) || issuesOf(text).some(issue => ['language', 'repeat'].includes(issue.kind));
+        if (mode.kind === 'builtin' && !listMode && broken(answer)) {
+          const backup = fallbackFor(question);
+          if (backup) {
+            answer = backup;
+            weakSwap = true;
+          }
         }
         status.textContent = '';
         show(answer || 'Cevap üretilemedi; soruyu farklı ya da daha kısa sorun.');
+        if (weakSwap)
+          holder.prepend(
+            element(
+              'p',
+              'chat-note',
+              'Cihazdaki yapay zeka zayıf cevap verdi; eklentinin kendi hesapları gösteriliyor.'
+            )
+          );
         if (answer) {
           const { view, saved } = take();
           // Bu soruda hesaba yeni katılan eksper bilgisi cevabın üstünde kısaca yazılır.
@@ -1722,16 +1798,9 @@
             .catch?.(() => {});
         }
         // Uydurma tutar/yüzde ya da listede olmayan ilan numarası varsa cevabın altında kısa bir uyarı çıkar.
-        const note = answer
-          ? assistant.checkNote(
-              assistant.checkAnswer(answer, {
-                source: lastSystem,
-                count: listMode ? take().view?.shown?.length : take().saved.length
-              })
-            )
-          : '';
+        const note = answer && !weakSwap ? assistant.checkNote(issuesOf(answer)) : '';
         if (note) holder.append(element('p', 'chat-note warn', note));
-        if (mode.kind === 'builtin' && assistant.weakAnswer(answer)) upgrade(upgradeHint);
+        if (weakSwap) upgrade(upgradeHint);
       } catch (error) {
         // Oturum kapatılır; bir sonraki soru temiz (tam bilgili) bir oturumla başlar.
         closeChat();
@@ -1771,7 +1840,11 @@
       }
     }
 
-    for (const text of listMode ? assistant.LIST_SUGGESTIONS : assistant.SUGGESTIONS) {
+    // Hazır sorular ilana göre sıralanır (ör. boyalı parça varsa onun sorusu başa gelir, model adıyla kronik sorun sorusu).
+    const chipTexts = listMode
+      ? assistant.LIST_SUGGESTIONS
+      : assistant.smartSuggestions?.(chat.context) || assistant.SUGGESTIONS;
+    for (const text of chipTexts) {
       const chip = element('button', 'chat-chip', text);
       chip.type = 'button';
       chip.addEventListener('click', () => submit(text));

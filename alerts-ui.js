@@ -90,7 +90,12 @@
 
     const state = () => ctx.state();
     const save = patch => ctx.save({ ...state(), ...patch });
-    const searchById = () => new Map(state().searches.map(search => [search.id, search]));
+    // Takip listesi (★) bildirimleri kayıtlı arama gibi adlandırılır; arama listesinde görünmez.
+    const searchById = () =>
+      new Map([
+        [alerts.WATCH_ID, { id: alerts.WATCH_ID, name: `★ ${alerts.WATCH_NAME}` }],
+        ...state().searches.map(search => [search.id, search])
+      ]);
 
     function vehicleLine(record) {
       return [record.year, Number.isFinite(record.km) ? `${record.km.toLocaleString('tr-TR')} km` : '', record.city]
@@ -120,7 +125,7 @@
           element(
             'span',
             `badge ${item.kind === 'drop' ? 'warn' : 'neutral'}`,
-            item.kind === 'drop' ? 'İndirim' : 'Yeni ilan'
+            alerts.isWatch(item) ? 'Takipteki ilanda indirim' : item.kind === 'drop' ? 'İndirim' : 'Yeni ilan'
           )
         );
       const gap = gapBadge(item.gap, item.bargain);
@@ -164,7 +169,15 @@
       const filter = $('alerts-filter').value;
       const list = current.alerts
         .filter(item => byListing.has(item.listingId) && searches.has(item.searchId))
-        .filter(item => (filter === 'unread' ? !item.read : filter === 'bargain' ? item.bargain : true));
+        .filter(item =>
+          filter === 'unread'
+            ? !item.read
+            : filter === 'bargain'
+              ? item.bargain
+              : filter === 'watch'
+                ? alerts.isWatch(item)
+                : true
+        );
       const unread = current.alerts.filter(item => !item.read).length;
       $('alerts-title').textContent = unread ? `Bildirimler · ${unread} okunmamış` : 'Bildirimler';
       $('alerts-read-all').disabled = !unread;
@@ -175,11 +188,13 @@
           element(
             'div',
             'empty-card',
-            current.searches.length
-              ? filter === 'all'
-                ? 'Henüz bildirim yok. sahibinden’de aramana uyan bir arama sayfasını açıp popup’tan analiz ettiğinde yeni ve indirimli ilanlar burada görünür.'
-                : 'Bu süzgece uyan bildirim yok.'
-              : 'Önce bir arama kaydet: sağdaki “+ Yeni arama” ya da popup’ta arama sayfasını analiz edip “Bu aramayı kaydet”.'
+            filter === 'watch'
+              ? 'Takipteki ilanlarında fiyat düşüşü yok. İlanı ☆ Takibe al; o ilanı (ya da içinde göründüğü arama sayfasını) daha sonra analiz ettiğinde fiyat düşmüşse burada görünür.'
+              : current.searches.length
+                ? filter === 'all'
+                  ? 'Henüz bildirim yok. sahibinden’de aramana uyan bir arama sayfasını açıp popup’tan analiz ettiğinde yeni ve indirimli ilanlar burada görünür. Takipteki (★) ilanların fiyatı düşerse de burada görünür.'
+                  : 'Bu süzgece uyan bildirim yok.'
+                : 'Önce bir arama kaydet: sağdaki “+ Yeni arama” ya da popup’ta arama sayfasını analiz edip “Bu aramayı kaydet”. Takipteki (★) ilanların fiyatı düşünce de burada haber verilir.'
           )
         );
         return;
